@@ -30,6 +30,8 @@ pip install -r requirements.txt
 jupyter notebook model/price_prediction.ipynb
 ```
 
+The API server has its own pinned environment (`server/requirements.txt`, see API server below).
+
 The results in the notebook were produced with Python 3.13, pandas 3.1.0, NumPy 2.5.4, Matplotlib 3.11.2 and scikit-learn 1.9.1. `requirements.txt` pins `scikit-learn` (a pickle loads only with the version that wrote it; see Model export) and leaves the other libraries unpinned until Session 9, so a newer or older version of those may print slightly different numbers (`LinearRegression` on a sparse matrix is solved iteratively, and a fully grown tree depends on how ties between equal splits are visited, so the last decimals can move). The notebook takes about 7 minutes to run, almost all of it in the random-forest grid search of Session 5 and the cross-validation runs of Session 6.
 
 ## Repository layout
@@ -41,18 +43,25 @@ The results in the notebook were produced with Python 3.13, pandas 3.1.0, NumPy 
 ├── .gitignore
 ├── data/
 │   └── bengaluru_house_prices.csv  # the dataset (see Data)
-└── model/
-    ├── price_prediction.ipynb      # Sessions 1-6: cleaning, features, location grouping, duplicate and outlier removal, model building and selection, robustness checks, export
-    ├── price_prediction_2026-11-04_session4b.ipynb   # dated copy: the notebook as it stood at the end of Session 4b, before any model code
-    ├── price_prediction_2026-11-06_session5.ipynb    # dated copy: the notebook as it stood at the end of Session 5, before the robustness checks
-    ├── pricing.py                  # normalize_location, load_artifacts, predict_price (used by the notebook and, in Session 7, by the API)
-    └── artifacts/                  # written by the notebook at the end of Session 6
-        ├── house_price_model.pkl   # the fitted Pipeline (joblib, compress=3), 16.1 MB
-        ├── locations.json          # the 240 location names plus other, and the lowercase-name lookup
-        └── metadata.json           # library versions, seed, rows, features, validation limits, metrics, notes
+├── model/
+│   ├── price_prediction.ipynb      # Sessions 1-6: cleaning, features, location grouping, duplicate and outlier removal, model building and selection, robustness checks, export
+│   ├── price_prediction_2026-11-04_session4b.ipynb   # dated copy: the notebook as it stood at the end of Session 4b, before any model code
+│   ├── price_prediction_2026-11-06_session5.ipynb    # dated copy: the notebook as it stood at the end of Session 5, before the robustness checks
+│   ├── pricing.py                  # normalize_location, load_artifacts, predict_price (used by the notebook and, in Session 7, by the API)
+│   └── artifacts/                  # written by the notebook at the end of Session 6
+│       ├── house_price_model.pkl   # the fitted Pipeline (joblib, compress=3), 16.1 MB
+│       ├── locations.json          # the 240 location names plus other, and the lowercase-name lookup
+│       └── metadata.json           # library versions, seed, rows, features, validation limits, metrics, notes
+└── server/                         # Session 7
+    ├── main.py                     # the FastAPI app: three endpoints, error handlers, CORS, startup checks
+    ├── requirements.txt            # exact pins for the server and, in a test section, pytest and httpx
+    ├── __init__.py                 # (empty; lets `server.main` and the tests import as a package)
+    └── tests/
+        ├── __init__.py             # (empty)
+        └── test_api.py             # 34 tests with FastAPI's TestClient
 ```
 
-The FastAPI server comes in Session 7 and the website in Session 8.
+The website comes in Session 8.
 
 ## Location handling (Session 3)
 
@@ -226,7 +235,116 @@ The three files total 16.2 MB, under the 50 MB limit. Compression changes the fi
 - **Both models on the three sanity inputs:** Whitefield 48.0 and 48.0 lakh, Sarjapur Road 103.2 and 97.4, an unlisted place 71.9 and 73.0 (the Session 5 model and the refit).
 - **Tests** (plain `assert`s, in the notebook): the reloaded model predicts identically to the in-memory one; the three sanity inputs fall inside the 10th to 90th percentile of similar listings; 500 sqft with 3 BHK and 1 BHK with 4 bathrooms are rejected; "Whitefield " becomes Whitefield and "Nowhere Layout" becomes `other`. A fresh Python process, with only `from pricing import predict_price`, returns a prediction.
 - **Security and versions.** A pickle runs code when it is loaded: load `house_price_model.pkl` only from a source you trust. It loads reliably only with the scikit-learn version that wrote it (1.9.1, pinned in `requirements.txt` and recorded in `metadata.json`).
-- **Predictions for `other` are about twice as uncertain** as for named locations; `metadata.json` says so, and Session 7 surfaces it in the API.
+- **Predictions for `other` are about twice as uncertain** as for named locations; `metadata.json` says so, and the API returns it as `typical_error_percent` (Session 7).
+
+## API server (Session 7)
+
+`server/main.py` is a thin layer between HTTP/JSON and `model/pricing.py`: the rules about prices and inputs stay in `pricing.py` (which this session did not change), and the server only maps its results and its `ValueError`s to HTTP.
+
+### Run it
+
+From the repo root:
+
+```bash
+python3 -m venv server-venv
+source server-venv/bin/activate              # Windows: server-venv\Scripts\activate
+pip install -r server/requirements.txt
+uvicorn server.main:app --reload
+```
+
+The server listens on http://127.0.0.1:8000, and FastAPI's interactive page is at http://127.0.0.1:8000/docs. Run the tests, also from the repo root, with `pytest -v` (34 tests, about 2 seconds).
+
+- **Import route.** `main.py` does `from model.pricing import ...`. That works from the repo root because `model/` has no `__init__.py` (Python treats it as a namespace package), and `uvicorn server.main:app` puts the root on the path. `server/` and `server/tests/` have empty `__init__.py` files so that `pytest` finds `server.main` the same way. The notebook still does `from pricing import ...` from inside `model/`.
+- **Pins.** `server/requirements.txt` has exact versions of `fastapi` (0.162.2), `uvicorn` (0.54.0), `scikit-learn` (1.9.1), `joblib` (1.6.0), `numpy` (2.5.4) and `pandas` (3.1.0), and in a test section `pytest` (9.2.0) and `httpx` (0.28.1). `scikit-learn`, `pandas`, `numpy` and `joblib` equal the versions in `model/artifacts/metadata.json`. The versions pip resolved for the packages that FastAPI brings in are `starlette` 1.10.0 and `pydantic` 2.14.3; they are not pinned (Session 9 pins everything).
+- **Starlette and httpx.** Starlette 1.10 prints a deprecation warning when `TestClient` runs on `httpx` ("install `httpx2` instead"). The tests pass with `httpx` as specified; moving to `httpx2` would be the fix if a later Starlette removes the old route.
+
+### Endpoints
+
+| Method and path | Request | Response |
+|:--|:--|:--|
+| `GET /health` | none | `{"status": "ok", "scikit_learn_version": "1.9.1", "model_created": "2026-11-06"}` |
+| `GET /locations` | none | `{"locations": ["1st Block Jayanagar", "1st Phase JP Nagar", ..., "Yeshwanthpur", "other"]}`: 241 names, the 240 named places in alphabetical order, then `other` |
+| `POST /predict` | `{"location": "Whitefield", "total_sqft": 1200, "bath": 2, "bhk": 2}` | `{"estimate_lakh": 48.0, "location_used": "Whitefield", "location_type": "named", "typical_error_percent": 12.7}` |
+
+For `/predict`:
+
+- **`estimate_lakh`** is the price in lakh INR (1 lakh = 100,000 INR), rounded to one decimal, as a number.
+- **`location_used`** is the matched display name (`" whitefield , "` becomes `Whitefield`) or `other`, and **`location_type`** is `"named"` or `"other"`. A name that is not in `/locations` is not an error: it is estimated as `other`.
+- **`typical_error_percent`** is a *median* error, taken from `metadata.json` by `location_type` (12.7 for named places, 26.9 for `other`): in testing, half the estimates were within that percentage of the real price. It comes from the model fitted on 80% of the rows (Session 5 test set), so it is a typical error, not a guarantee, and it is a median for the whole group, not for this home. The website must word it that way.
+- **Inputs** must be JSON numbers: `total_sqft` positive and finite, `bath` and `bhk` whole numbers of at least 1 (`true`, `"2"` and `2.0` are refused), `location` 1 to 100 characters. The Pydantic model checks these types and bounds only. The domain rules (at least 300 sqft per bedroom, at most `bhk + 2` bathrooms, `total_sqft` from 300 to 30,400) are checked by `predict_price`.
+
+### Errors
+
+Every error has the same shape, one readable sentence:
+
+```json
+{"detail": "a 3 BHK needs at least 900 sqft (300 sqft per bedroom), got 500."}
+```
+
+| Status | When | Example `detail` |
+|:--|:--|:--|
+| 422 | a Pydantic check fails (a handler turns the first error into a sentence) | `bhk is required.` / `total_sqft must be a number.` / `location must be at most 100 characters.` / `The request body must be a JSON object with location, total_sqft, bath and bhk.` |
+| 422 | `predict_price` raises `ValueError` | `a 3 BHK needs at least 900 sqft (300 sqft per bedroom), got 500.` / `bath can be at most bhk + 2, which is 4 for a 2 BHK, got 6.` / `total_sqft must be between 300 and 30,400 sqft, the range of the training data, got 40,000.` |
+| 500 | anything unexpected | `Something went wrong on the server. Please try again later.` The details (with the stack trace) go to the server log only. |
+
+No response contains a stack trace or a file path (the tests check this). Two limits to know about:
+
+- **A 500 has no CORS headers.** Starlette builds it outside the CORS middleware, so a browser reports a network error instead of showing the sentence above. The website should treat "the request failed" and "the server is down" the same way.
+- **Every `ValueError` from `predict_price` becomes a 422.** That is right for its own input checks, but a `ValueError` from deep inside scikit-learn would also be reported as a 422 with its text. Nothing in the tests or in the smoke tests triggers this; separating the two would need a dedicated exception class in `pricing.py`, which was left unchanged.
+
+### CORS
+
+A browser page can only call this API from another origin (for example `http://localhost:5500`) if the API says so. The allowed origins come from the environment variable `CORS_ORIGINS`, comma separated; the default is `http://localhost:5500,http://127.0.0.1:5500`. Methods are `GET`, `POST` and `OPTIONS`, the allowed request header is `Content-Type`, and there is no `*` (a `*` in the variable stops the start). A page opened from `file://` sends `Origin: null` and is not allowed: serve the website over http, for example with `python3 -m http.server 5500` in its folder. CORS protects the browser's user, not the server: curl and other programs are not stopped by it.
+
+```bash
+CORS_ORIGINS=https://example.com,http://localhost:3000 uvicorn server.main:app
+```
+
+### The version-pin rule
+
+A pickle loads reliably only with the scikit-learn version that wrote it; with another version it can still load and return numbers after about 100 warnings (the Session 6 review saw exactly that). So the server compares `metadata.json` with the installed `scikit-learn` before it loads the model, and refuses to start on a mismatch. Run in an environment with scikit-learn 1.8.0 instead of 1.9.1 (the only pinned version changed):
+
+```
+$ uvicorn server.main:app
+INFO:     Waiting for application startup.
+CRITICAL: Refusing to start: the model was fitted with scikit-learn 1.9.1 but 1.8.0 is installed. Install the pinned versions with: pip install -r server/requirements.txt
+ERROR:    Application startup failed. Exiting.
+(exit code 3; nothing is listening on the port)
+```
+
+The traceback that uvicorn also prints is in the server console, not in any response. The model is loaded once, in FastAPI's `lifespan`, never per request, and the path to the pickle is fixed in `pricing.py`: the server never loads a file named by a client (a pickle runs code when loaded).
+
+### Smoke test with curl
+
+The server was started with `uvicorn server.main:app --reload` from the repo root. Three requests and their output:
+
+```
+$ curl -s http://127.0.0.1:8000/health
+{"status":"ok","scikit_learn_version":"1.9.1","model_created":"2026-11-06"}
+
+$ curl -s -X POST http://127.0.0.1:8000/predict -H 'Content-Type: application/json' -d '{"location": "Sarjapur Road", "total_sqft": 1600, "bath": 3, "bhk": 3}'
+{"estimate_lakh":97.4,"location_used":"Sarjapur Road","location_type":"named","typical_error_percent":12.7}
+
+$ curl -s -X POST http://127.0.0.1:8000/predict -H 'Content-Type: application/json' -d '{"location": "Whitefield", "total_sqft": 500, "bath": 2, "bhk": 3}'
+{"detail":"a 3 BHK needs at least 900 sqft (300 sqft per bedroom), got 500."}
+```
+
+The same checks with `Whitefield` (1,200 sqft, 2 BHK, 2 bath) give 48.0 and with the unlisted `Nowhere Layout` (same size) give `{"estimate_lakh":73.0,"location_used":"other","location_type":"other","typical_error_percent":26.9}`; all three equal `predict_price` (a test compares them). `/docs` answers 200 and `/openapi.json` lists exactly the three operations. The Swagger UI page loads its scripts from a CDN, which the sandbox this was built in cannot reach, so the rendered page was not looked at there; open http://127.0.0.1:8000/docs on your machine.
+
+### Timings
+
+Measured in a 2-core Linux sandbox (Python 3.13.18, one uvicorn worker, no `--reload`), two runs of each:
+
+| | Run 1 | Run 2 |
+|:--|--:|--:|
+| Startup, from launching `uvicorn` until `/health` answers (3 runs: 1.62, 1.66, 1.59 s) | 1.6 s | 1.6 s |
+| Of which: importing FastAPI, scikit-learn and pandas / loading the 16 MB pickle | 1.1 s / 0.46 s | |
+| First `/predict` after startup | 26.7 ms | 26.8 ms |
+| `/predict` over HTTP, 200 calls on one connection: median | 11.8 ms | 12.2 ms |
+| `/predict` over HTTP: 95th percentile | 16.7 ms | 17.2 ms |
+| `predict_price` called directly, 200 calls: median / 95th percentile | 9.2 / 13.8 ms | 9.2 / 14.8 ms |
+
+HTTP adds about 3 ms to the function's median. Each prediction runs 100 trees on one row, which is why it takes ~9 ms; endpoints are plain `def` so FastAPI runs them in a worker thread and a slow prediction does not block the event loop. Numbers on your machine will differ.
 
 ## Known limitations
 
@@ -256,7 +374,7 @@ The three files total 16.2 MB, under the 50 MB limit. Compression changes the fi
 
 ## Open items
 
-- **Session 7**: the FastAPI server around `predict_price` (HTTP 422 for the `ValueError`s, the `other` uncertainty in the response).
-- **Session 8**: the website. It decides how a typed place that is not in the list is shown (`other`).
+- **Session 8**: the website. It decides how a typed place that is not in the list is shown (`other`), words `typical_error_percent` as a median error ("half of the estimates were within this percentage"), and treats a failed request (a 500 has no CORS headers) like an unreachable server. It must be served over http, not opened from `file://`.
+- **Session 8-9**: whether to serve the website from the same app with `StaticFiles` (that removes the need for CORS and suits deployment).
 - **Candidates not adopted in Session 6**: location threshold 5 and `area_type`, both under the 1 lakh rule. The dearest homes remain under-predicted.
-- **Session 9**: pin the other libraries in `requirements.txt`, an end-to-end test, and Git if you choose.
+- **Session 9**: pin the remaining libraries (including `starlette` and `pydantic`) in one `requirements.txt`, an end-to-end test, and Git if you choose.
