@@ -1,0 +1,13 @@
+# Server environment (Session 7). Install from the repo root:  pip install -r server/requirements.txt
+# scikit-learn, pandas, numpy and joblib must equal the versions in model/artifacts/metadata.json:
+# the pickle only loads reliably with the scikit-learn version that wrote it, and the server refuses to start otherwise.
+fastapi==0.162.2
+uvicorn==0.54.0
+scikit-learn==1.9.1
+joblib==1.6.0
+numpy==2.5.4
+pandas==3.1.0
+
+# tests only
+pytest==9.2.0
+httpx==0.28.1
