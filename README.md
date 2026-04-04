@@ -52,16 +52,22 @@ The results in the notebook were produced with Python 3.13, pandas 3.1.0, NumPy 
 │       ├── house_price_model.pkl   # the fitted Pipeline (joblib, compress=3), 16.1 MB
 │       ├── locations.json          # the 240 location names plus other, and the lowercase-name lookup
 │       └── metadata.json           # library versions, seed, rows, features, validation limits, metrics, notes
-└── server/                         # Session 7
-    ├── main.py                     # the FastAPI app: three endpoints, error handlers, CORS, startup checks
-    ├── requirements.txt            # exact pins for the server and, in a test section, pytest and httpx
-    ├── __init__.py                 # (empty; lets `server.main` and the tests import as a package)
-    └── tests/
-        ├── __init__.py             # (empty)
-        └── test_api.py             # 34 tests with FastAPI's TestClient
+├── server/                         # Session 7
+│   ├── main.py                     # the FastAPI app: three endpoints, error handlers, CORS, startup checks
+│   ├── requirements.txt            # exact pins for the server and, in a test section, pytest and httpx
+│   ├── __init__.py                 # (empty; lets `server.main` and the tests import as a package)
+│   └── tests/
+│       ├── __init__.py             # (empty)
+│       └── test_api.py             # 34 tests with FastAPI's TestClient
+├── client/                         # Session 8: the website, no framework, no build step
+│   ├── index.html
+│   ├── styles.css
+│   └── app.js
+└── docs/                           # screenshots used in this README
+    ├── screenshot_result.png
+    ├── screenshot_error.png
+    └── screenshot_360.png
 ```
-
-The website comes in Session 8.
 
 ## Location handling (Session 3)
 
@@ -346,6 +352,93 @@ Measured in a 2-core Linux sandbox (Python 3.13.18, one uvicorn worker, no `--re
 
 HTTP adds about 3 ms to the function's median. Each prediction runs 100 trees on one row, which is why it takes ~9 ms; endpoints are plain `def` so FastAPI runs them in a worker thread and a slow prediction does not block the event loop. Numbers on your machine will differ.
 
+## Website (Session 8)
+
+`client/` is one page in plain HTML, CSS and JavaScript: no framework, no build step, no CDN, no external fonts, no analytics. The page's job is to send clean data, show the server's own words and not overclaim; the server stays the authority on what is valid.
+
+![The result for Sarjapur Road, 1,600 sqft, 3 bedrooms, 3 bathrooms](docs/screenshot_result.png)
+
+![A 422 from the server, shown verbatim](docs/screenshot_error.png)
+
+### Run it
+
+Two terminals, both from the repo root:
+
+```bash
+# 1. the API (the server environment from "API server")
+uvicorn server.main:app --reload
+
+# 2. the website, on a plain static server
+python3 -m http.server 5500 --directory client
+```
+
+Then open http://localhost:5500. The page and the API are on different origins (port 5500 and port 8000), so every call exercises CORS: the API allows `http://localhost:5500` and `http://127.0.0.1:5500` by default. Opening `client/index.html` straight from the disk (`file://`) does not work: the browser sends `Origin: null`, the API refuses it, and the page says the service could not be reached.
+
+**Configuration.** `API_BASE` is one constant at the top of `client/app.js` (default `http://127.0.0.1:8000`). The other values are constants in the same place: `TIMEOUT_MS` (10 seconds), `FEW_HOMES_ABOVE` (6), `CAUTION_FROM_LAKH` (200). To serve the page from another port or host, add that origin to the API with `CORS_ORIGINS`, for example `CORS_ORIGINS=http://localhost:8080 uvicorn server.main:app`.
+
+### What the page does
+
+- **Form.** A location text box with a `<datalist>` of the 240 named places (fetched once, on load; the literal `other` is left out), and number boxes for area, bedrooms and bathrooms. Helper text: "Can’t find your area? Type its name anyway and we’ll use a general Bengaluru estimate." Above 6 bedrooms or bathrooms a gentle hint appears ("few homes in our data; estimates are less reliable"): 99.3% of the training homes have 6 or fewer of each.
+- **No server rules in JavaScript.** The page only checks types before sending: `valueAsNumber` must be a finite number (an empty box is `NaN`; `Number("")` would be 0), and bedrooms and bathrooms must be whole numbers. The 300 sqft per bedroom rule, the bathroom limit, the area range and an empty location are all left to the server, and its sentence is shown verbatim.
+- **Request.** `POST /predict` with real JSON numbers: `{"location": "Whitefield", "total_sqft": 1200, "bath": 2, "bhk": 2}`.
+- **Result.** The price as "₹ 97.4 lakh" below 100 lakh (a trailing `.0` is trimmed) and "₹ 1.25 crore" from 100 lakh up (up to 2 decimals); numbers use `Intl.NumberFormat("en-IN")`. The typical range is `estimate / (1 + e)` to `estimate / (1 - e)` in whole lakh, with `e = typical_error_percent / 100`. That is the right formula because the error was measured relative to the real price. It is called a typical range, not a guarantee, and never a confidence interval. The page then says, word for word, "In testing, half of our estimates for named locations were within 12.7% of the real price." ("general locations" and 26.9% for `other`). If the typed name was not in the list, the page says so and names the general category that was used. From 200 lakh up it adds a caution that the model tended to under-estimate expensive homes (measured from 300 lakh, so the lower trigger is deliberate).
+- **States.** Loading the location list (if it fails, a note says suggestions are missing and the form still works); a request in flight (button disabled, "Estimating…"); success; a 422 (the server's sentence, verbatim); any other failure, including a 500, a non-JSON answer, a refused connection and a timeout after 10 seconds (one message: "The estimate service could not be reached. Check that it is running and try again."). A newer request aborts the older one, and an answer that arrives for an older request is ignored.
+- **Safety and accessibility.** All dynamic text is inserted with `textContent`, never as HTML, because the typed location is echoed back (a text search finds no `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write` or `eval` in `client/`). Every input has a label tied to it, results and errors go to an `aria-live` region and receive focus, a field that fails the type check is marked `aria-invalid`, the whole flow works from the keyboard, and the layout has no horizontal scroll at 360 px. The disclaimer is in the footer: "A learning project. Estimates come from a model trained on a public dataset of Bengaluru listings, and the data records no listing dates, so prices may be out of date. Not a valuation."
+- **Small pure functions** hold the formatting, so they can be called in the browser console: `formatPrice(lakh)`, `typicalRange(estimateLakh, typicalErrorPercent)`, `formatRange(range)`.
+
+### Checklist results
+
+All 53 checks, grouped into the 26 cases below, were run in Chromium 153 (Playwright, scripted, not clicked by hand) against the live API, with the page served by `python3 -m http.server 5500`. The script is not part of the repo; the cases are listed so they can be repeated by hand.
+
+| # | Case | Expected | Result |
+|:--|:--|:--|:--|
+| 1 | Whitefield, 1,200 sqft, 2 BHK, 2 bath | ₹ 48 lakh, range 43–55 lakh, named, 12.7% | pass |
+| 2 | Sarjapur Road, 1,600 sqft, 3 BHK, 3 bath | ₹ 97.4 lakh, range 86–112 lakh, named | pass |
+| 3 | Unlisted "Nowhere Layout", 1,200 sqft, 2 BHK, 2 bath | ₹ 73 lakh, range 58–100 lakh, "general", 26.9%, says it is not in the list and names the category | pass |
+| 4 | `  whitefield ` (lower case, spaces) | matched to Whitefield | pass |
+| 5 | 500 sqft, 3 BHK | 422, "a 3 BHK needs at least 900 sqft (300 sqft per bedroom), got 500." verbatim | pass |
+| 6 | 2 BHK with 6 bathrooms | 422, "bath can be at most bhk + 2, which is 4 for a 2 BHK, got 6." | pass |
+| 7 | 40,000 sqft | 422, the training-range sentence | pass |
+| 8 | Empty location | the server's "location must not be empty." | pass |
+| 9 | Negative area | the server's "total_sqft must be greater than 0." | pass |
+| 10 | Empty area | asks for a number, no request sent | pass |
+| 11 | 2.5 bedrooms | "Bedrooms must be a whole number.", no request sent | pass |
+| 12 | 1.5 bathrooms | "Bathrooms must be a whole number.", no request sent | pass |
+| 13 | Empty bedrooms | asks for a number, no request sent | pass |
+| 14 | Area `1e999` (infinite) | asks for a number, no request sent | pass |
+| 15 | Indira Nagar, 2,400 sqft, 4 BHK, 4 bath | "₹ 5.34 crore", range in lakh, under-estimate caution | pass |
+| 16 | 7 bedrooms, or 7 bathrooms | the gentle hint shows; at 6 it hides | pass |
+| 17 | Location `<img src=x onerror=...><b>bold</b>` | echoed as text; no element created, no script ran | pass |
+| 18 | Keyboard only: Tab, type, Enter | order location, area, bedrooms, bathrooms, button; result is focused; visible focus outline | pass |
+| 19 | Request in flight (1.5 s delay) | button disabled, "Estimating…", then back | pass |
+| 20 | Two requests in a row, the older one slower | the older answer never overwrites the newer | pass |
+| 21 | A 500, and a non-JSON 200 | the single "could not be reached" message | pass |
+| 22 | A request that never answers | after 10.1 s the same message; the button is back | pass |
+| 23 | API switched off, page loaded | note "Suggestions could not be loaded."; form usable; one "could not be reached" message after Estimate | pass |
+| 24 | Page opened from `file://` | the API refuses `Origin: null`; the page shows the suggestions note and the "could not be reached" message | pass |
+| 25 | Formatting in the console | 97.4 → ₹ 97.4 lakh, 48.0 → ₹ 48 lakh, 100 → ₹ 1 crore, 125.0 → ₹ 1.25 crore, 2,340 → ₹ 23.4 crore; ranges 86–112, 43–55, 58–100 lakh | pass |
+| 26 | 360 px wide: empty form, expensive result, 100-character name, 422, hint | `scrollWidth` 360 = `clientWidth` 360 in every case | pass |
+
+(The other checks behind these cases: `aria-live`, `aria-invalid`, focus moving to the result or error, the datalist holding 240 options without `other`, a single `/locations` request, the numbers in the POST body, and the CORS header.)
+
+**Network tab.** The `POST /predict` body is `{"location":"Whitefield","total_sqft":1200,"bath":2,"bhk":2}`: the three numbers are JSON numbers, not strings. The response carries `access-control-allow-origin: http://localhost:5500`. The only requests in a session are `/`, `styles.css` and `app.js` on port 5500 and `/locations` and `/predict` on port 8000.
+
+**Console.** Page load and a successful estimate log nothing. A 422 makes Chrome itself print one line, "Failed to load resource: the server responded with a status of 422", for any 4xx answer to a `fetch`; there is no JavaScript error. With the API off, Chrome prints "net::ERR_CONNECTION_REFUSED" for each refused call, again its own line.
+
+**Lighthouse** (13.6.0, headless Chrome 153, page served on localhost; the same sandbox, so timings are idealised):
+
+| | Performance | Accessibility | Best practices | SEO |
+|:--|--:|--:|--:|--:|
+| Mobile | 100 | 100 | 100 | 100 |
+| Desktop | 100 | 100 | 100 | 100 |
+
+### Limits of the page
+
+- **The range is built from a group median.** `typical_error_percent` is the median relative error of the model fitted on 80% of the rows over a whole group (named or `other`), not an error for this home, and it was measured on one test split. Half of the estimates fall outside a range built from it.
+- **`other` is a catch-all.** Its estimate is a general Bengaluru figure with about twice the typical error; the page says "general locations" and names the category, but cannot say anything about the place that was typed.
+- **Not tested here:** Firefox, Safari, a real phone, and how each browser draws the `<datalist>` dropdown (the page was checked for the 240 options, not for the dropdown's look). Lighthouse ran in the same sandbox as the page.
+- **Scripted, not manual.** The checklist ran as a script in one browser; a person clicking through it may find layout details the script cannot.
+
 ## Known limitations
 
 - **`area_type` is excluded from the baseline.** "Super built-up Area" and "Carpet Area" change what `total_sqft` actually measures, so the column may carry real signal. It was dropped in Session 1 as a judgment call, not because it is unusable. Session 6 tested it (one-hot, same folds): CV MAE 25.96 against 26.39 and 5 of 5 folds won, but the gain of 0.43 lakh is under the 1 lakh rule, so it was not added. Adding it later would mean one more input in the API and on the website.
@@ -374,7 +467,5 @@ HTTP adds about 3 ms to the function's median. Each prediction runs 100 trees on
 
 ## Open items
 
-- **Session 8**: the website. It decides how a typed place that is not in the list is shown (`other`), words `typical_error_percent` as a median error ("half of the estimates were within this percentage"), and treats a failed request (a 500 has no CORS headers) like an unreachable server. It must be served over http, not opened from `file://`.
-- **Session 8-9**: whether to serve the website from the same app with `StaticFiles` (that removes the need for CORS and suits deployment).
+- **Session 9**: the wrap-up. Decide whether to serve `client/` from the FastAPI app with `StaticFiles` (that removes the need for CORS and suits deployment; the page's `API_BASE` would become an empty string). Pin the remaining libraries (including `starlette` and `pydantic`) in one `requirements.txt`, add an end-to-end test, and use Git if you choose. A dedicated `InvalidListing(ValueError)` in `pricing.py` would stop a `ValueError` from deep inside scikit-learn reaching a user as a 422.
 - **Candidates not adopted in Session 6**: location threshold 5 and `area_type`, both under the 1 lakh rule. The dearest homes remain under-predicted.
-- **Session 9**: pin the remaining libraries (including `starlette` and `pydantic`) in one `requirements.txt`, an end-to-end test, and Git if you choose.
