@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bengaluru home price estimate</title>
+  <meta name="description" content="Estimate the price of a home in Bengaluru from its location, area, bedrooms and bathrooms. A learning project.">
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main>
+    <h1>Bengaluru home price estimate</h1>
+    <p class="lead">Enter a few details of a home. A machine-learning model gives an estimate, and the page says how far off its estimates typically were.</p>
+
+    <form id="estimate-form" novalidate>
+      <div class="field">
+        <label for="location">Location</label>
+        <input id="location" name="location" type="text" list="locations" autocomplete="off" spellcheck="false" aria-describedby="location-help locations-status">
+        <datalist id="locations"></datalist>
+        <p id="location-help" class="help">Can’t find your area? Type its name anyway and we’ll use a general Bengaluru estimate.</p>
+        <p id="locations-status" class="help" hidden></p>
+      </div>
+
+      <div class="field">
+        <label for="area">Area (square feet)</label>
+        <input id="area" name="area" type="number" inputmode="decimal" step="any">
+      </div>
+
+      <div class="row">
+        <div class="field">
+          <label for="bedrooms">Bedrooms</label>
+          <input id="bedrooms" name="bedrooms" type="number" inputmode="numeric" step="1" aria-describedby="rooms-hint">
+        </div>
+        <div class="field">
+          <label for="bathrooms">Bathrooms</label>
+          <input id="bathrooms" name="bathrooms" type="number" inputmode="numeric" step="1" aria-describedby="rooms-hint">
+        </div>
+      </div>
+      <p id="rooms-hint" class="hint" hidden></p>
+
+      <button type="submit" id="submit">Estimate price</button>
+    </form>
+
+    <div id="output" class="output" aria-live="polite" aria-atomic="true" tabindex="-1"></div>
+  </main>
+
+  <footer>
+    <p>A learning project. Estimates come from a model trained on a public dataset of Bengaluru listings, and the data records no listing dates, so prices may be out of date. Not a valuation.</p>
+  </footer>
+
+  <script src="app.js" defer></script>
+</body>
+</html>

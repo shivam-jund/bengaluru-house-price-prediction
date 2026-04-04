@@ -1,0 +1,103 @@
+/* No framework, no external fonts: the system font stack. */
+:root {
+  color-scheme: light;
+  --bg: #f4f6f9;
+  --card: #ffffff;
+  --text: #1b2330;
+  --muted: #4a5568;
+  --border: #b8c0cc;
+  --accent: #0b5cad;
+  --accent-dark: #084a8d;
+  --error-bg: #fdecec;
+  --error-text: #8a1c1c;
+  --note-bg: #fff4d6;
+  --note-text: #5e4000;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 1rem/1.5 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+
+main, footer {
+  width: 100%;
+  max-width: 36rem;
+  margin: 0 auto;
+  padding: 1.5rem 1rem;          /* 16px gutters: nothing touches the screen edge at 360 px */
+}
+
+h1 { margin: 0 0 .5rem; font-size: 1.6rem; line-height: 1.25; }
+.lead { margin: 0 0 1.25rem; color: var(--muted); }
+
+form, .output {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: .75rem;
+  padding: 1.25rem 1rem;
+}
+.output { margin-top: 1rem; overflow-wrap: anywhere; }       /* a long typed name must wrap, not scroll sideways */
+.output:empty { display: none; }
+.output:focus { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+.field { margin-bottom: 1rem; }
+.row { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: 0 1rem; }
+
+label { display: block; margin-bottom: .25rem; font-weight: 600; }
+input {
+  display: block;
+  width: 100%;
+  min-height: 2.75rem;
+  padding: .5rem .75rem;
+  border: 1px solid var(--border);
+  border-radius: .5rem;
+  background: #fff;
+  color: var(--text);
+  font: inherit;                 /* 16px: phones do not zoom in on focus */
+}
+input:focus-visible, button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+input[aria-invalid="true"] { border-color: var(--error-text); border-width: 2px; }
+
+.help { margin: .25rem 0 0; color: var(--muted); font-size: .9rem; }
+.hint, .caution {
+  margin: 0 0 1rem;
+  padding: .5rem .75rem;
+  border-left: 4px solid var(--note-text);
+  border-radius: .25rem;
+  background: var(--note-bg);
+  color: var(--note-text);
+}
+.caution { margin: 1rem 0 0; }
+
+button {
+  width: 100%;
+  min-height: 3rem;
+  border: 0;
+  border-radius: .5rem;
+  background: var(--accent);
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+button:hover:not(:disabled) { background: var(--accent-dark); }
+button:disabled { background: #5c6b7d; cursor: progress; }
+
+.output h2 { margin: 0; font-size: 1rem; color: var(--muted); font-weight: 600; }
+.price { margin: .25rem 0 .75rem; font-size: clamp(1.9rem, 9vw, 2.6rem); font-weight: 700; line-height: 1.15; }
+.output p { margin: .5rem 0 0; }
+.output .range { font-size: 1.1rem; font-weight: 600; margin-top: 0; }
+.output .small { color: var(--muted); font-size: .9rem; }
+.output.is-error { background: var(--error-bg); border-color: var(--error-text); color: var(--error-text); font-weight: 600; }
+.output.is-error p { margin: 0; }
+
+footer { color: var(--muted); font-size: .9rem; }
+footer p { margin: 0; }
+
+@media (min-width: 40rem) {
+  main { padding-top: 2.5rem; }
+  form, .output { padding: 1.5rem; }
+}
