@@ -1,6 +1,10 @@
-# Virtual environment
+# Virtual environments
 venv/
 .venv/
+server-venv/
+
+# The dataset: downloaded from Kaggle by each user (see data/README.md); check its licence before committing a copy
+data/*.csv
 
 # Jupyter
 .ipynb_checkpoints/
@@ -8,14 +12,9 @@ venv/
 # Python
 __pycache__/
 *.py[cod]
+.pytest_cache/
 
-# Trained model artifact (exported in a later session).
-# Uncomment if the pickle should not be tracked.
-# *.pkl
-# *.pickle
+# Trained model: model/artifacts/house_price_model.pkl (16 MB) is meant to be committed; no *.pkl rule here on purpose
 
 # OS / editor
 .DS_Store
-Thumbs.db
-.vscode/
-.idea/

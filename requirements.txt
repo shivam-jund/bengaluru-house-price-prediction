@@ -1,6 +1,16 @@
-pandas
-numpy
-matplotlib
+# Notebook environment. Python 3.13 (tested with 3.13.18). Install from the repo root:  pip install -r requirements.txt
+# Everything the notebook imports is pinned; scipy is pinned too because scikit-learn's sparse solvers use it
+# (LinearRegression on a sparse matrix is solved iteratively, so a different scipy can move the last digits).
+# The server has its own file, server/requirements.txt.
+pandas==3.1.0
+numpy==2.5.4
+matplotlib==3.11.2
 scikit-learn==1.9.1
-joblib
-jupyter
+scipy==1.18.1
+joblib==1.6.0
+ipython==9.17.1
+ipykernel==7.4.0
+nbformat==5.11.1
+nbconvert==7.17.2
+notebook==7.6.3
+jupyter==1.1.1
