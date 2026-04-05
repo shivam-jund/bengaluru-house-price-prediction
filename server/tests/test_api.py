@@ -1,10 +1,12 @@
-"""API tests (Session 7). Run from the repo root:  pytest -v
+"""API tests (Session 7; wording, the stray-ValueError test and the page tests added in Session 9). Run from the repo root:  pytest -v
 
 TestClient runs the app in this process, without a network, so the lifespan (the model load) runs once per `with` block."""
+import re
+
 import pytest
 from fastapi.testclient import TestClient
 
-from model.pricing import load_artifacts, predict_price
+from model.pricing import InvalidListing, load_artifacts, predict_price
 from server import main
 
 GOOD = {"location": "Whitefield", "total_sqft": 1200, "bath": 2, "bhk": 2}
@@ -70,19 +72,19 @@ def test_typical_error_comes_from_the_metadata_by_group(client):
 # ---------------------------------------------------------------- 422: one readable sentence, nothing internal
 
 BAD_INPUTS = [
-    ("500 sqft for a 3 BHK", {**GOOD, "total_sqft": 500, "bhk": 3, "bath": 2}, "3 BHK needs at least 900 sqft"),
-    ("bath above bhk + 2", {**GOOD, "total_sqft": 1000, "bath": 6, "bhk": 2}, "bath can be at most bhk + 2"),
-    ("a missing field", {"location": "Whitefield", "total_sqft": 1200, "bath": 2}, "bhk is required"),
-    ("abc as total_sqft", {**GOOD, "total_sqft": "abc"}, "total_sqft must be a number"),
-    ("negative sqft", {**GOOD, "total_sqft": -100}, "total_sqft must be greater than 0"),
-    ("40,000 sqft", {**GOOD, "total_sqft": 40000}, "total_sqft must be between 300 and 30,400"),
-    ("an empty location", {**GOOD, "location": ""}, "location must not be empty"),
-    ("a 101-character location", {**GOOD, "location": "x" * 101}, "location must be at most 100 characters"),
-    ("a blank location (pricing.py rule)", {**GOOD, "location": "   "}, "location must not be empty"),
-    ("2.5 bathrooms", {**GOOD, "bath": 2.5}, "bath must be a whole number"),
-    ("0 bedrooms", {**GOOD, "bhk": 0}, "bhk must be at least 1"),
-    ("true as a number", {**GOOD, "bath": True}, "bath must be a whole number"),
-    ("sqft as a string", {**GOOD, "total_sqft": "1200"}, "total_sqft must be a number"),
+    ("500 sqft for a 3 BHK", {**GOOD, "total_sqft": 500, "bhk": 3, "bath": 2}, "A 3-bedroom home needs at least 900 sqft (300 sqft per bedroom); you entered 500."),
+    ("bath above bhk + 2", {**GOOD, "total_sqft": 1000, "bath": 6, "bhk": 2}, "A 2-bedroom home can have at most 4 bathrooms; you entered 6."),
+    ("a missing field", {"location": "Whitefield", "total_sqft": 1200, "bath": 2}, "Enter a value for Bedrooms."),
+    ("abc as total_sqft", {**GOOD, "total_sqft": "abc"}, "Area must be a number."),
+    ("negative sqft", {**GOOD, "total_sqft": -100}, "Area must be greater than 0."),
+    ("40,000 sqft", {**GOOD, "total_sqft": 40000}, "Area must be between 300 and 30,400 sqft, the range of our data; you entered 40,000."),
+    ("an empty location", {**GOOD, "location": ""}, "Location must not be empty."),
+    ("a 101-character location", {**GOOD, "location": "x" * 101}, "Location must be at most 100 characters."),
+    ("a blank location (pricing.py rule)", {**GOOD, "location": "   "}, "Location must not be empty."),
+    ("2.5 bathrooms", {**GOOD, "bath": 2.5}, "Bathrooms must be a whole number."),
+    ("0 bedrooms", {**GOOD, "bhk": 0}, "Bedrooms must be at least 1."),
+    ("true as a number", {**GOOD, "bath": True}, "Bathrooms must be a whole number."),
+    ("sqft as a string", {**GOOD, "total_sqft": "1200"}, "Area must be a number."),
 ]
 
 
@@ -92,8 +94,9 @@ def test_invalid_input_gives_422_with_a_readable_detail(client, name, payload, e
     assert response.status_code == 422
     body = response.json()
     assert list(body) == ["detail"] and isinstance(body["detail"], str)
-    assert expected in body["detail"]
-    assert body["detail"].endswith(".")
+    assert body["detail"] == expected
+    assert body["detail"][0].isupper() and body["detail"].endswith(".")            # a sentence
+    assert not re.search(r"\b(total_sqft|bhk|bath)\b", body["detail"])             # the form's words, not the field names
     assert "Traceback" not in response.text and "/home" not in response.text and ".py" not in response.text
 
 
@@ -105,6 +108,22 @@ def test_a_body_that_is_not_an_object_gives_422(client, content):
 
 
 # ---------------------------------------------------------------- 500: generic message, details only in the log
+
+def test_a_stray_value_error_is_a_500_not_a_422(monkeypatch, caplog):
+    def buggy(*args):
+        raise ValueError("feature names mismatch in /home/someone/sklearn/utils.py")      # a ValueError that is not InvalidListing
+    monkeypatch.setattr(main, "predict_price", buggy)
+    with TestClient(main.app, raise_server_exceptions=False) as client:
+        response = client.post("/predict", json=GOOD)
+    assert response.status_code == 500
+    assert response.json() == {"detail": "Something went wrong on the server. Please try again later."}
+    assert "feature names" not in response.text and "/home" not in response.text
+    assert "feature names mismatch" in caplog.text
+
+
+def test_invalid_listing_is_a_value_error():
+    assert issubclass(InvalidListing, ValueError)
+
 
 def test_unexpected_failure_gives_a_generic_500(monkeypatch, caplog):
     def broken(*args):
@@ -169,3 +188,34 @@ def test_version_mismatch_stops_the_startup(monkeypatch):
     with pytest.raises(RuntimeError, match=r"Refusing to start: the model was fitted with scikit-learn 1\.9\.1 but 0\.0\.1 is installed"):
         with TestClient(main.app):
             pass
+
+
+# ---------------------------------------------------------------- the website is served by the same app (Session 9)
+
+def test_the_page_is_served_at_the_root(client):
+    page = client.get("/")
+    assert page.status_code == 200 and page.headers["content-type"].startswith("text/html")
+    assert "Bengaluru home price estimate" in page.text and 'name="api-base"' in page.text
+    assert client.get("/app.js").headers["content-type"].split(";")[0] in ("text/javascript", "application/javascript")
+    assert client.get("/styles.css").headers["content-type"].startswith("text/css")
+
+
+def test_the_api_routes_are_not_shadowed_by_the_page(client):
+    assert client.get("/health").json()["status"] == "ok"
+    assert len(client.get("/locations").json()["locations"]) == 241
+    assert client.post("/predict", json=GOOD).json()["estimate_lakh"] == 48.0
+    assert client.get("/openapi.json").status_code == 200 and client.get("/docs").status_code == 200
+
+
+@pytest.mark.parametrize("path", ["/../server/main.py", "/%2e%2e/server/main.py", "/..%2fserver%2fmain.py", "/%2e%2e%2fserver%2fmain.py",
+                                  "/%2e%2e/%2e%2e/etc/passwd", "/....//server/main.py", "/client/../server/main.py", "/server/main.py"])
+def test_path_traversal_is_a_404(client, path):
+    response = client.get(path)
+    assert response.status_code == 404
+    assert "def predict" not in response.text and "root:" not in response.text
+    assert response.json() == {"detail": "Not Found"}
+
+
+def test_an_unknown_path_is_a_json_404(client):
+    response = client.get("/no-such-page")
+    assert response.status_code == 404 and response.json() == {"detail": "Not Found"}
