@@ -1,7 +1,9 @@
 "use strict";
 
 // ---------------------------------------------------------------- configuration
-const API_BASE = "http://127.0.0.1:8000";     // where the API runs; this page is served from http://localhost:5500 (see README)
+// Where the API is. The page is normally served by the API itself, so the paths are relative ("/predict") and this is empty.
+// To serve the page from somewhere else, set <meta name="api-base" content="http://127.0.0.1:8000"> in index.html (see README).
+const API_BASE = (document.querySelector('meta[name="api-base"]') || {}).content || "";
 const TIMEOUT_MS = 10000;                     // give up on a request after 10 seconds
 const FEW_HOMES_ABOVE = 6;                    // 99.3% of the training homes have 6 or fewer bedrooms and bathrooms
 const CAUTION_FROM_LAKH = 200;                // the under-estimate was measured from 300 lakh; the warning starts lower on purpose
@@ -10,11 +12,15 @@ const UNREACHABLE = "The estimate service could not be reached. Check that it is
 // ---------------------------------------------------------------- small pure functions (no DOM): you can call them in the console
 const decimals = (digits) => new Intl.NumberFormat("en-IN", { maximumFractionDigits: digits });
 
+/** Below 100 lakh (after rounding to one decimal) a price is shown in lakh, from 100 lakh up in crore. */
+function usesCrore(lakh) {
+  return Math.round(lakh * 10) / 10 >= 100;
+}
+
 /** 97.4 -> "₹ 97.4 lakh", 48 -> "₹ 48 lakh", 100 -> "₹ 1 crore", 125 -> "₹ 1.25 crore", 2340 -> "₹ 23.4 crore" */
 function formatPrice(lakh) {
-  const rounded = Math.round(lakh * 10) / 10;
-  if (rounded < 100) {
-    return `₹ ${decimals(1).format(rounded)} lakh`;          // maximumFractionDigits drops a trailing .0
+  if (!usesCrore(lakh)) {
+    return `₹ ${decimals(1).format(Math.round(lakh * 10) / 10)} lakh`;          // maximumFractionDigits drops a trailing .0
   }
   return `₹ ${decimals(2).format(lakh / 100)} crore`;
 }
@@ -26,8 +32,11 @@ function typicalRange(estimateLakh, typicalErrorPercent) {
   return { low: Math.round(estimateLakh / (1 + e)), high: Math.round(estimateLakh / (1 - e)) };
 }
 
-/** {low: 86, high: 112} -> "86–112 lakh" */
-function formatRange(range) {
+/** The range uses the unit of the headline: (97.4, {86, 112}) -> "86–112 lakh"; (125, {111, 143}) -> "1.11–1.43 crore", same decimals as the price. */
+function formatRange(range, estimateLakh) {
+  if (usesCrore(estimateLakh)) {
+    return `${decimals(2).format(range.low / 100)}–${decimals(2).format(range.high / 100)} crore`;
+  }
   return `${decimals(0).format(range.low)}–${decimals(0).format(range.high)} lakh`;
 }
 
@@ -126,7 +135,7 @@ function showResult(data, sent) {
 
   const range = typicalRange(data.estimate_lakh, data.typical_error_percent);
   if (range) {
-    add(output, "p", `Typical range: ${formatRange(range)}`, "range");
+    add(output, "p", `Typical range: ${formatRange(range, data.estimate_lakh)}`, "range");
     add(output, "p", "A typical range, not a guarantee: in testing, the real price fell outside a range like this about half of the time.", "small");
   }
   add(output, "p", describeError(data.location_type, data.typical_error_percent));
