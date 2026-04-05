@@ -1,14 +1,16 @@
-"""HTTP layer for the house-price model (Session 7).
+"""HTTP layer for the house-price model (Session 7; same-origin page, InvalidListing and form labels in Session 9).
 
-Run from the repo root:   uvicorn server.main:app --reload
+Run from the repo root:   uvicorn server.main:app --reload     then open http://127.0.0.1:8000/
 
 Everything about prices and input rules lives in model/pricing.py. This file only does the translation:
 JSON in -> predict_price -> JSON out, and every failure becomes a readable {"detail": "..."} response.
+The page in client/ is served by this same app, after the API routes, so a browser needs no CORS for it.
 """
 import json
 import logging
 import os
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Literal
 
 import sklearn
@@ -16,13 +18,16 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from model.pricing import ARTIFACTS, load_artifacts, predict_price
+from model.pricing import ARTIFACTS, InvalidListing, load_artifacts, predict_price
 
 logger = logging.getLogger("uvicorn.error")                  # shows up in the server console, never in a response
 METRICS = "metrics_from_the_model_fit_on_80_percent_of_rows"
-DEFAULT_ORIGINS = "http://localhost:5500,http://127.0.0.1:5500"
+DEFAULT_ORIGINS = "http://localhost:5500,http://127.0.0.1:5500"                  # only for a page served from somewhere else
+CLIENT_DIR = Path(__file__).resolve().parent.parent / "client"
+LABELS = {"location": "Location", "total_sqft": "Area", "bath": "Bathrooms", "bhk": "Bedrooms"}      # the words of the form
 
 
 def allowed_origins():
@@ -75,26 +80,27 @@ class PredictResponse(BaseModel):
 # ---------------------------------------------------------------- errors: always {"detail": "<one readable sentence>"}
 
 def readable(error):
-    """One sentence for the first Pydantic error."""
+    """One sentence for the first Pydantic error, in the words of the form (Area, Bedrooms, ...), not the field names."""
     loc, kind, ctx = error["loc"], error["type"], error.get("ctx", {})
     field = loc[1] if len(loc) > 1 and isinstance(loc[1], str) else None
     if field is None:
         return "The request body must be a JSON object with location, total_sqft, bath and bhk."
+    label = LABELS.get(field, field)
     sentences = {
-        "missing": f"{field} is required.",
-        "string_type": f"{field} must be text.",
-        "string_too_short": f"{field} must not be empty.",
-        "string_too_long": f"{field} must be at most {ctx.get('max_length')} characters.",
-        "float_type": f"{field} must be a number.",
-        "float_parsing": f"{field} must be a number.",
-        "finite_number": f"{field} must be a finite number.",
-        "int_type": f"{field} must be a whole number.",
-        "int_parsing": f"{field} must be a whole number.",
-        "int_from_float": f"{field} must be a whole number.",
-        "greater_than": f"{field} must be greater than {ctx.get('gt', 0):g}.",
-        "greater_than_equal": f"{field} must be at least {ctx.get('ge', 0):g}.",
+        "missing": f"Enter a value for {label}.",
+        "string_type": f"{label} must be text.",
+        "string_too_short": f"{label} must not be empty.",
+        "string_too_long": f"{label} must be at most {ctx.get('max_length')} characters.",
+        "float_type": f"{label} must be a number.",
+        "float_parsing": f"{label} must be a number.",
+        "finite_number": f"{label} must be a finite number.",
+        "int_type": f"{label} must be a whole number.",
+        "int_parsing": f"{label} must be a whole number.",
+        "int_from_float": f"{label} must be a whole number.",
+        "greater_than": f"{label} must be greater than {ctx.get('gt', 0):g}.",
+        "greater_than_equal": f"{label} must be at least {ctx.get('ge', 0):g}.",
     }
-    return sentences.get(kind, f"{field}: {error['msg']}.")
+    return sentences.get(kind, f"{label}: {error['msg']}.")
 
 
 @app.exception_handler(RequestValidationError)
@@ -125,8 +131,12 @@ def locations(request: Request):
 def predict(body: PredictRequest, request: Request):
     try:
         result = predict_price(body.location, body.total_sqft, body.bath, body.bhk)
-    except ValueError as error:                                # the domain rules of pricing.py, already worded for a person
-        raise HTTPException(status_code=422, detail=str(error).rstrip(".") + ".") from None
+    except InvalidListing as error:                            # the input rules of pricing.py, already worded for a person
+        raise HTTPException(status_code=422, detail=str(error)) from None        # any other ValueError is a bug: the 500 handler
     typical = request.app.state.artifacts["metadata"][METRICS]["typical_error_percent"]
     return {"estimate_lakh": result["price_lakh"], "location_used": result["location"],
             "location_type": result["location_type"], "typical_error_percent": typical[result["location_type"]]}
+
+
+# ---------------------------------------------------------------- the website: mounted last, so it cannot shadow the routes above
+app.mount("/", StaticFiles(directory=CLIENT_DIR, html=True), name="client")
