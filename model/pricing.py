@@ -1,4 +1,4 @@
-"""Price prediction for a Bengaluru listing (Session 6).
+"""Price prediction for a Bengaluru listing (Session 6; error type and wording changed in Session 9).
 
 Three things that the notebook and the API (Session 7) share:
 
@@ -7,6 +7,9 @@ Three things that the notebook and the API (Session 7) share:
     predict_price(location, total_sqft, bath, bhk)    check the inputs, return the price in lakh INR
 
 The files are read from model/artifacts/, which the notebook writes at the end of Session 6.
+predict_price raises InvalidListing (a ValueError) for every input-rule failure, with a sentence written in the
+terms of the website's form (Area, Bedrooms, Bathrooms, Location). Any other exception is a bug, not bad input.
+
 A pickle runs code when it is loaded: load house_price_model.pkl only from a source you trust,
 and only with the scikit-learn version recorded in metadata.json.
 
@@ -24,13 +27,23 @@ import pandas as pd
 ARTIFACTS = Path(__file__).resolve().parent / "artifacts"
 OTHER = "other"
 _loaded = {}                      # artifacts already read from disk, by folder
+LABELS = {"total_sqft": "Area", "bath": "Bathrooms", "bhk": "Bedrooms"}      # the words of the form, not the field names
+
+
+class InvalidListing(ValueError):
+    """The inputs break an input rule. The message is a readable sentence for the person who typed them."""
+
+
+def _show(number):
+    """1200.0 -> '1,200'; 1200.5 -> '1,200.5'; 2.5 -> '2.5'."""
+    return f"{number:,.0f}" if number == int(number) else f"{number:,.2f}".rstrip("0")
 
 
 def normalize_location(name):
     """Collapse runs of whitespace to one space and remove trailing commas and periods (and the spaces in front of them).
     The capitalisation is kept; compare names with .casefold()."""
     if not isinstance(name, str):
-        raise ValueError(f"location must be text, got {name!r}")
+        raise InvalidListing(f"Location must be text; you entered {name!r}.")
     return " ".join(name.split()).rstrip(" ,.")
 
 
@@ -51,22 +64,23 @@ def load_artifacts(folder=ARTIFACTS):
 
 
 def _number(value, name):
-    """A finite number, or a ValueError that says what was wrong."""
+    """A finite number, or an InvalidListing that says what was wrong."""
+    label = LABELS[name]
     if isinstance(value, bool):
-        raise ValueError(f"{name} must be a number, got {value!r}")
+        raise InvalidListing(f"{label} must be a number; you entered {value!r}.")
     try:
         number = float(value)
     except (TypeError, ValueError):
-        raise ValueError(f"{name} must be a number, got {value!r}") from None
+        raise InvalidListing(f"{label} must be a number; you entered {value!r}.") from None
     if not math.isfinite(number):
-        raise ValueError(f"{name} must be a finite number, got {value!r}")
+        raise InvalidListing(f"{label} must be a finite number; you entered {value!r}.")
     return number
 
 
 def predict_price(location, total_sqft, bath, bhk):
     """Price in lakh INR (one decimal) and whether the location is a named one or `other`.
 
-    Raises ValueError, with a readable message, for inputs the cleaning rules of Session 4 would have removed
+    Raises InvalidListing, with a readable message, for inputs the cleaning rules of Session 4 would have removed
     (fewer than 300 sqft per bedroom, more than bhk + 2 bathrooms), for a bhk below 1 and for a total_sqft
     outside the range of the training data. A location that is not in the list is treated as `other`."""
     artifacts = load_artifacts()
@@ -74,22 +88,23 @@ def predict_price(location, total_sqft, bath, bhk):
 
     name = normalize_location(location)
     if not name:
-        raise ValueError("location must not be empty")
+        raise InvalidListing("Location must not be empty.")
     total_sqft, bath, bhk = _number(total_sqft, "total_sqft"), _number(bath, "bath"), _number(bhk, "bhk")
 
     if bhk != int(bhk) or bhk < limits["min_bhk"]:
-        raise ValueError(f"bhk must be a whole number of at least {limits['min_bhk']}, got {bhk:g}")
+        raise InvalidListing(f"Bedrooms must be a whole number of at least {limits['min_bhk']}; you entered {_show(bhk)}.")
     if bath != int(bath) or bath < limits["min_bath"]:
-        raise ValueError(f"bath must be a whole number of at least {limits['min_bath']}, got {bath:g}")
+        raise InvalidListing(f"Bathrooms must be a whole number of at least {limits['min_bath']}; you entered {_show(bath)}.")
     if not limits["min_total_sqft"] <= total_sqft <= limits["max_total_sqft"]:
-        raise ValueError(f"total_sqft must be between {limits['min_total_sqft']:,.0f} and {limits['max_total_sqft']:,.0f} sqft, "
-                         f"the range of the training data, got {total_sqft:,.0f}")
+        raise InvalidListing(f"Area must be between {_show(limits['min_total_sqft'])} and {_show(limits['max_total_sqft'])} sqft, "
+                             f"the range of our data; you entered {_show(total_sqft)}.")
     needed = limits["min_sqft_per_bedroom"] * bhk
     if total_sqft < needed:
-        raise ValueError(f"a {bhk:g} BHK needs at least {needed:,.0f} sqft ({limits['min_sqft_per_bedroom']} sqft per bedroom), got {total_sqft:,.0f}")
-    if bath > bhk + limits["max_baths_over_bhk"]:
-        raise ValueError(f"bath can be at most bhk + {limits['max_baths_over_bhk']}, which is {bhk + limits['max_baths_over_bhk']:g} "
-                         f"for a {bhk:g} BHK, got {bath:g}")
+        raise InvalidListing(f"A {_show(bhk)}-bedroom home needs at least {_show(needed)} sqft ({limits['min_sqft_per_bedroom']} sqft per bedroom); "
+                             f"you entered {_show(total_sqft)}.")
+    most = bhk + limits["max_baths_over_bhk"]
+    if bath > most:
+        raise InvalidListing(f"A {_show(bhk)}-bedroom home can have at most {_show(most)} bathrooms; you entered {_show(bath)}.")
 
     display = artifacts["locations"]["key_to_name"].get(name.casefold())          # the named location, or None
     row = pd.DataFrame([{"location": display or OTHER, "total_sqft": total_sqft, "bath": bath, "bhk": int(bhk)}])
