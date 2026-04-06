@@ -30,7 +30,7 @@ Kaggle CSV -> notebook -> model/artifacts/ -> model/pricing.py -> server/main.py
               (clean, fit)  (pickle, json)      (rules, predict)    (FastAPI)       (the page)
 ```
 
-- **Data.** 13,320 raw rows; after repeats, impossible areas and per-location price outliers are removed, 11,430 remain (1,890 rows, 14.2%, are gone). Locations with 10 or fewer listings become `other`: 240 named locations plus `other`.
+- **Data.** 13,320 raw rows. 88 are dropped for missing values or land-parcel area units that cannot be converted, and 1,802 more as repeats, impossible room and area combinations and per-location price outliers. That leaves 11,430 (1,890 rows, 14.2%, in all). Locations with 10 or fewer listings become `other`: 240 named locations plus `other`.
 - **Model.** A random forest (100 trees) inside a scikit-learn `Pipeline` that one-hot encodes `location` and passes `total_sqft`, `bath` and `bhk` through. Chosen by cross-validation over linear regression, lasso and a decision tree. The deployed model is refitted on all 11,430 rows.
 - **Rules.** `pricing.py` rejects homes the model never saw: under 300 sqft per bedroom, more than `bhk + 2` bathrooms, area outside 300 to 30,400 sqft. Every such failure is an `InvalidListing`, which the API answers with a 422 and one readable sentence. Any other exception is a bug and gives a generic 500.
 - **API.** `GET /health`, `GET /locations`, `POST /predict` with `{"location": "Whitefield", "total_sqft": 1200, "bath": 2, "bhk": 2}`, which returns `estimate_lakh`, `location_used`, `location_type` and `typical_error_percent`. The server refuses to start if the installed scikit-learn is not the version that wrote the pickle.
@@ -57,7 +57,7 @@ Cross-validation MAE on the training rows was 26.39 ± 1.22 lakh. The deployed r
 The five that matter most; the full list is in `docs/project-log.md`, and `docs/summary.md` is the one-page version for a non-technical reader.
 
 1. **Places outside the 240 named ones have about twice the error** (26.9% against 12.7% median). `other` mixes many different places, so its estimate says little about the one typed.
-2. **Expensive homes are under-predicted.** For homes of 300 lakh and above the mean error is −63.35 lakh (123 test rows). The cleaning rules removed 216 of the 779 listings of 300 lakh or more (27.7%), and the page warns from 200 lakh.
+2. **Expensive homes are under-predicted.** For homes of 300 lakh and above the mean error is −63.35 lakh (123 test rows); part of that gap comes from how it is measured, since grouping homes by their real price makes any model look low at the top, but the advice not to rely on it for expensive homes holds either way. The cleaning rules removed 216 of the 779 listings of 300 lakh or more (27.7%), and the page warns from 200 lakh.
 3. **The data is a snapshot with no listing dates**, so prices may be out of date, and it is not known whether they are asking or sale prices. The column `area_type` (carpet or super built-up area) was not used; adding it gained 0.43 lakh, under the 1 lakh bar set in advance.
 4. **The accuracy figures rest on one random split (seed 10).** The location grouping and the cleaning rules were computed on all rows before the split, and the deployed model has no test score of its own.
 5. **What was not tested:** Firefox, Safari, phones, screen readers (the page was checked in Chromium by script), how each browser draws the location list, and real users.

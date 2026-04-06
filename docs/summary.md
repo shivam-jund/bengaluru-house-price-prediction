@@ -4,7 +4,7 @@
 
 ## What was built
 
-- A model trained on a public Kaggle dataset of Bengaluru listings: 13,320 raw rows, 11,430 left after removing repeats and impossible or extreme rows (1,890 rows, 14.2%).
+- A model trained on a public Kaggle dataset of Bengaluru listings: 13,320 raw rows, 11,430 left after dropping rows with missing values or unusable area units (88 rows) and removing repeats and impossible or extreme rows (1,802 more; 1,890 rows, 14.2%, in all).
 - A small server that answers price questions, and a web page on top of it: type a location, area, bedrooms and bathrooms and get a price in lakh or crore, a typical range, and a plain statement of how accurate such estimates were in testing.
 - 240 named locations. Any other place name gets a general Bengaluru estimate, and the page says so.
 
@@ -25,7 +25,7 @@ The deployed model was refitted on all 11,430 rows, so it has no test score of i
 ## Where it fails
 
 - **Locations outside the 240 named ones:** the error is about twice as large (26.9% against 12.7%), and the estimate says little about the place itself.
-- **Expensive homes:** for homes of 300 lakh and above (123 of the test homes) the model was too low by 63.35 lakh on average. The page adds a caution from 200 lakh. One reason: 216 of the 779 listings priced 300 lakh or more (27.7%) were removed by the cleaning rules (some were errors, some real homes), so the model saw fewer expensive homes than exist.
+- **Expensive homes:** for homes of 300 lakh and above (123 of the test homes) the model was too low by 63.35 lakh on average. Part of that gap comes from how it is measured (grouping homes by their real price makes any model look low at the top), but the advice not to rely on it for expensive homes holds either way. The page adds a caution from 200 lakh. One reason: 216 of the 779 listings priced 300 lakh or more (27.7%) were removed by the cleaning rules (some were errors, some real homes), so the model saw fewer expensive homes than exist.
 - **Unusual homes:** more than 6 bedrooms or bathrooms are rare in the data (the page warns), and the model refuses homes with under 300 sqft per bedroom.
 
 ## Data caveats
