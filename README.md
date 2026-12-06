@@ -20,7 +20,7 @@ uvicorn server.main:app
 Open http://127.0.0.1:8000/ for the page (the API's own docs are at `/docs`). Installing takes about 10 seconds on a fast connection, the server is ready in about 1.6 s, and an estimate appears in the browser in about 0.15 s. Do not open `client/index.html` by double-click: the page calls the API with relative paths, so it must be served by the API.
 
 - **Tests:** in the same environment, `pytest` (47 tests, about 6 s).
-- **Notebook:** needs its own environment and the CSV. `python3 -m venv venv`, activate it, `pip install -r requirements.txt` (about 2 minutes), save the Kaggle file in `data/` (see `data/README.md`), then `jupyter notebook model/price_prediction.ipynb`. It takes about 7 minutes, and running it rewrites `model/artifacts/`, including the `created` date in `metadata.json`.
+- **Notebook:** needs its own environment. It uses the included `data/bengaluru_house_prices.csv` (see `data/README.md` for the dataset source). `python3 -m venv venv`, activate it, `pip install -r requirements.txt` (about 2 minutes), then `jupyter notebook model/price_prediction.ipynb`. It takes about 7 minutes, and running it rewrites `model/artifacts/`, including the `created` date in `metadata.json`.
 - **Page on another origin:** set `<meta name="api-base" content="http://127.0.0.1:8000">` in `client/index.html`, serve `client/` yourself, and list the page's origin in `CORS_ORIGINS` (comma separated, no `*`; default `http://localhost:5500,http://127.0.0.1:5500`).
 
 ## How it works
